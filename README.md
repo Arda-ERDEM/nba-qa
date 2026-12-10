@@ -38,7 +38,7 @@ Ardından tarayıcıda **`http://127.0.0.1:8000`** adresini açın.
 
 ---
 
-## AI Ajan Beyanı
+## Neler Oldu??
 
 Bu projede çevrimdışı altyazı/zaman damgası tarama betiklerinde, Türkçe-İngilizce NLP motorunun kodlanmasında ve test otomasyonunda **Antigravity** kodlama ajanından yararlanılmıştır:
 
