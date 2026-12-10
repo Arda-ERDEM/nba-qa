@@ -143,3 +143,19 @@ def test_llm_timeout_graceful_fallback(router: NbaQaRouter, monkeypatch: pytest.
     assert res_unknown["fallback"] is True
 
 
+def test_zero_local_video_files_and_fastapi_smoke() -> None:
+    forbidden = {".mp4", ".webm", ".mov", ".mkv", ".avi"}
+    found = [p.name for p in SUB_DIR.rglob("*") if p.is_file() and p.suffix.lower() in forbidden]
+    assert found == []
+
+    from fastapi.testclient import TestClient
+    import app as nba_app
+
+    client = TestClient(nba_app.app)
+    assert client.get("/").status_code == 200
+    assert len(client.get("/catalog.json").json()["clips"]) >= 45
+    r_ask = client.post("/api/ask", json={"query": "happy", "mode": "hybrid"})
+    assert r_ask.status_code == 200
+    body = r_ask.json()
+    assert set(body.keys()) == ALLOWED_DECISION_KEYS
+    assert body["clip_id"] == "ALPEREN_HAPPY_03"
