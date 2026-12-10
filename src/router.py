@@ -13,3 +13,9 @@ class NbaQaRouter:
             return {"clip_id": self.fallback_clip_id, "fallback": True, "layer": "fallback"}
         is_fb = cid == self.fallback_clip_id
         return {"clip_id": cid, "fallback": is_fb, "layer": "fallback" if is_fb else "keyword"}
+    def _call_llm_selector(self, query):
+        return None
+    def route(self, query, mode="hybrid"):
+        if not query or not str(query).strip() or len(str(query)) > 450:
+            return self.validate_decision({"clip_id": self.fallback_clip_id})
+        return self.validate_decision({"clip_id": self.fallback_clip_id})
