@@ -8,6 +8,8 @@
 <link rel="icon" href="assets/nba-mark.png" type="image/png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="preconnect" href="https://www.youtube.com">
+<link rel="preconnect" href="https://i.ytimg.com">
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@700;800&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
   :root {
@@ -237,6 +239,8 @@
   }
 
   #yt-player {
+    position: absolute;
+    inset: 0;
     width: 100%;
     height: 100%;
     display: block;
@@ -420,7 +424,14 @@
   <!-- Soru sorulmadan video sahnesi yüklenmez ve görünmez -->
   <section class="stage-wrap" id="stage-wrap" hidden>
     <div class="video-box">
-      <div id="yt-player"></div>
+      <iframe
+        id="yt-player"
+        title="NBA QA Video Kesiti"
+        allow="autoplay; encrypted-media; picture-in-picture"
+        referrerpolicy="strict-origin-when-cross-origin"
+        allowfullscreen
+        hidden
+      ></iframe>
       <div class="overlay-curtain" id="overlay-curtain" hidden>
         <img src="assets/silhouette.png" alt="">
         <span class="curtain-label" id="curtain-label" hidden>Katalogdan en uygun kesit seçiliyor...</span>
@@ -449,13 +460,8 @@
 let CATALOG = [];
 let CATALOG_MAP = {};
 let FALLBACK_CLIP = null;
-let ytApiLoaded = false;
-let ytPlayer = null;
-let playerReady = false;
-let pendingClip = null;
 let currentClip = null;
-let backupIdx = 0;
-let guardTimer = null;
+let segmentEndTimer = null;
 
 const STOPWORDS = new Set([
   "a","an","the","is","are","was","were","be","been","to","of","in","for","on","with","at","by","from",
@@ -502,21 +508,6 @@ async function initCatalog() {
   FALLBACK_CLIP = CATALOG_MAP["FALLBACK_01"] || CATALOG[0] || null;
 }
 
-function ensureYouTubeApi() {
-  if (ytApiLoaded) return;
-  ytApiLoaded = true;
-  const s = document.createElement("script");
-  s.src = "https://www.youtube.com/iframe_api";
-  document.head.appendChild(s);
-}
-
-window.onYouTubeIframeAPIReady = function () {
-  if (pendingClip) {
-    loadSegmentInPlayer(pendingClip);
-    pendingClip = null;
-  }
-};
-
 function showWaitingTransition() {
   document.body.classList.add("has-result");
   document.getElementById("stage-wrap").hidden = false;
@@ -535,81 +526,61 @@ function hideWaitingTransition() {
   curtain.hidden = true;
 }
 
+function buildEmbedUrl(videoId, startS, endS) {
+  const params = new URLSearchParams({
+    start: String(startS),
+    end: String(endS),
+    autoplay: "1",
+    rel: "0",
+    modestbranding: "1",
+    playsinline: "1",
+    enablejsapi: "1"
+  });
+  return `https://www.youtube.com/embed/${encodeURIComponent(videoId)}?${params.toString()}`;
+}
+
 function loadSegmentInPlayer(clip) {
-  hideWaitingTransition();
-
-  if (!window.YT || !window.YT.Player) {
-    pendingClip = clip;
-    ensureYouTubeApi();
-    return;
+  if (segmentEndTimer) {
+    clearTimeout(segmentEndTimer);
+    segmentEndTimer = null;
   }
-
   const startS = clip.start_s ?? clip.start_seconds ?? 0;
   const endS = clip.end_s ?? clip.end_seconds ?? (startS + 14);
-
-  if (!ytPlayer) {
-    ytPlayer = new YT.Player("yt-player", {
-      videoId: clip.video_id,
-      playerVars: {
-        autoplay: 1,
-        controls: 1,
-        rel: 0,
-        modestbranding: 1,
-        playsinline: 1,
-        start: startS,
-        end: endS
-      },
-      events: {
-        onReady: () => {
-          playerReady = true;
-          const s0 = currentClip.start_s ?? 0;
-          const e0 = currentClip.end_s ?? (s0 + 14);
-          ytPlayer.unMute();
-          ytPlayer.loadVideoById({ videoId: currentClip.video_id, startSeconds: s0, endSeconds: e0 });
-          startBoundaryGuard();
-        },
-        onStateChange: ev => {
-          if (ev.data === YT.PlayerState.ENDED) finishSegmentCleanly();
-        },
-        onError: () => {
-          if (!currentClip) return;
-          const backups = currentClip.backup_video_ids || [];
-          if (backupIdx < backups.length) {
-            const nextVid = backups[backupIdx++];
-            ytPlayer.loadVideoById({ videoId: nextVid, startSeconds: 2, endSeconds: 16 });
-          }
-        }
-      }
-    });
-  } else if (playerReady) {
-    ytPlayer.unMute();
-    ytPlayer.loadVideoById({ videoId: clip.video_id, startSeconds: startS, endSeconds: endS });
+  const vbox = document.querySelector(".video-box");
+  if (vbox && clip.video_id) {
+    vbox.style.backgroundImage = `url("https://i.ytimg.com/vi/${encodeURIComponent(clip.video_id)}/hqdefault.jpg")`;
+    vbox.style.backgroundSize = "cover";
+    vbox.style.backgroundPosition = "center";
   }
+  const iframe = document.getElementById("yt-player");
+  iframe.hidden = false;
+  iframe.src = buildEmbedUrl(clip.video_id, startS, endS);
+  hideWaitingTransition();
+
+  // YouTube end parametresi kesiti durdurduğunda öneri ekranı yerine temiz silüet perdesini göster
+  const clipDurationMs = Math.max(4, endS - startS) * 1000 + 1400;
+  segmentEndTimer = setTimeout(() => {
+    finishSegmentCleanly();
+  }, clipDurationMs);
 }
 
 function finishSegmentCleanly() {
-  if (ytPlayer && playerReady && typeof ytPlayer.stopVideo === "function") {
-    ytPlayer.stopVideo();
+  if (segmentEndTimer) {
+    clearTimeout(segmentEndTimer);
+    segmentEndTimer = null;
+  }
+  const iframe = document.getElementById("yt-player");
+  if (iframe && iframe.contentWindow) {
+    try {
+      iframe.contentWindow.postMessage('{"event":"command","func":"stopVideo","args":""}', "*");
+    } catch (_) {}
   }
   const curtain = document.getElementById("overlay-curtain");
   curtain.classList.remove("deciding");
   document.getElementById("curtain-label").hidden = true;
+  curtain.classList.add("ended");
   document.getElementById("curtain-replay").hidden = false;
   curtain.hidden = false;
-}
-
-function startBoundaryGuard() {
-  if (guardTimer) clearInterval(guardTimer);
-  guardTimer = setInterval(() => {
-    if (!playerReady || !currentClip || typeof ytPlayer.getCurrentTime !== "function") return;
-    if (!document.getElementById("overlay-curtain").hidden) return;
-    const endS = currentClip.end_s ?? 15;
-    const st = ytPlayer.getPlayerState();
-    const now = ytPlayer.getCurrentTime() || 0;
-    if (st === YT.PlayerState.PLAYING && now >= (endS - 0.08)) {
-      finishSegmentCleanly();
-    }
-  }, 120);
 }
 
 // GitHub Pages statik yayını için polarite (olumsuzlama) ve yazım düzeltmeli istemci Aşama-1 seçici
@@ -691,7 +662,6 @@ async function submitSearch(q) {
   const btn = document.getElementById("ask-btn");
   btn.disabled = true;
   btn.textContent = "Seçiliyor...";
-  ensureYouTubeApi();
   showWaitingTransition();
 
   try {
@@ -738,9 +708,10 @@ document.getElementById("inline-replay").addEventListener("click", replayCurrent
 
 document.getElementById("reset-home").addEventListener("click", e => {
   e.preventDefault();
-  if (ytPlayer && playerReady && typeof ytPlayer.stopVideo === "function") {
-    ytPlayer.stopVideo();
-  }
+  if (segmentEndTimer) clearTimeout(segmentEndTimer);
+  const iframe = document.getElementById("yt-player");
+  iframe.src = "about:blank";
+  iframe.hidden = true;
   currentClip = null;
   document.getElementById("stage-wrap").hidden = true;
   document.body.classList.remove("has-result");
