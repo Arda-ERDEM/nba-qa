@@ -553,6 +553,8 @@ function loadSegmentInPlayer(clip) {
     vbox.style.backgroundPosition = "center";
   }
   const iframe = document.getElementById("yt-player");
+  iframe.style.opacity = "0";
+  iframe.onload = () => { iframe.style.opacity = "1"; };
   iframe.hidden = false;
   iframe.src = buildEmbedUrl(clip.video_id, startS, endS);
   hideWaitingTransition();
